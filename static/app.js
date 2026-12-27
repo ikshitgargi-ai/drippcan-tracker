@@ -1677,9 +1677,19 @@ async function createGoal() {
   } catch(e) { alert('Failed to save goal: ' + e.message); }
 }
 
+// Needs the owner key: the one typed on the Export page, kept only until the tracker is closed.
+async function deleteForGood(path) {
+  const box = document.getElementById('exportKey');
+  const key = (box && box.value.trim()) || (typeof exportKeyTyped === 'undefined' ? '' : exportKeyTyped);
+  const r = await fetch(path, {method:'DELETE', headers: {'X-Admin-Token': key, 'X-Owner-Passcode': key}}).catch(() => null);
+  if (r && r.ok) return;
+  alert(r && r.status === 403 ? 'Deleting needs the owner key. Type it in the box on the Export page, then delete again.'
+                              : 'That did not go through. Try again in a minute.');
+}
+
 async function deleteGoal(id) {
   if (!confirm('Delete this goal?')) return;
-  await fetch('/api/crm/goals/' + id, {method:'DELETE'});
+  await deleteForGood('/api/crm/goals/' + id);
   loadGoals();
 }
 
@@ -1745,7 +1755,7 @@ async function createHoreca() {
 
 async function deleteHoreca(id) {
   if (!confirm('Delete this account?')) return;
-  await fetch('/api/crm/horeca/' + id, {method:'DELETE'});
+  await deleteForGood('/api/crm/horeca/' + id);
   loadHoreca();
 }
 

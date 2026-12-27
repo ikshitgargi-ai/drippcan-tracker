@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 ROLES = ('rep', 'manager', 'owner')
 SESSION_DAYS = 30
 PIN_MIN, PIN_MAX = 4, 8
+MANAGER_PIN_MIN = 6
 
 _COLUMNS = (
     ('active', 'BOOLEAN DEFAULT FALSE'),
@@ -128,6 +129,12 @@ def pin_ok(pin):
     return p.isdigit() and PIN_MIN <= len(p) <= PIN_MAX
 
 
+def check_new_pin(pin, role):
+    least = MANAGER_PIN_MIN if role in ('manager', 'owner') else PIN_MIN
+    if not pin_ok(pin) or len(str(pin).strip()) < least:
+        raise ValueError(f'PIN must be {least} to {PIN_MAX} digits' + (' for a manager or owner' if least > PIN_MIN else ''))
+
+
 def _row(r):
     d = dict(r) if hasattr(r, 'keys') else r
     return {
@@ -170,8 +177,8 @@ def create_or_reactivate(cur, use_postgres, name, role='rep', email='', phone=''
         raise ValueError('name is required')
     if role not in ROLES:
         raise ValueError(f'role must be one of {ROLES}')
-    if pin is not None and str(pin).strip() and not pin_ok(pin):
-        raise ValueError(f'PIN must be {PIN_MIN} to {PIN_MAX} digits')
+    if pin is not None and str(pin).strip():
+        check_new_pin(pin, role)
     ph = '%s' if use_postgres else '?'
     now = 'NOW()' if use_postgres else 'CURRENT_TIMESTAMP'
     existing = get_rep(cur, use_postgres, name=name)
@@ -216,8 +223,7 @@ def update_rep(cur, use_postgres, rep_id, fields):
         if str(fields['pin']).strip() == '':
             sets.append("pin_hash=NULL"); sets.append("pin_set_at=NULL")
         else:
-            if not pin_ok(fields['pin']):
-                raise ValueError(f'PIN must be {PIN_MIN} to {PIN_MAX} digits')
+            check_new_pin(fields['pin'], fields.get('role') or rep.get('role'))
             sets.append(f"pin_hash={ph}"); params.append(hash_pin(fields['pin']))
             sets.append(f"pin_set_at={now}")
     if not sets:
@@ -241,7 +247,8 @@ def login(cur, use_postgres, name, pin=None, user_agent=''):
             return False, {'error': 'PIN required', 'pin_required': True, 'rep': _row(rep)['name']}
         if not verify_pin(pin, rep['pin_hash']):
             return False, {'error': 'wrong PIN', 'pin_required': True}
-    token = secrets.token_urlsafe(32)
+    kind = '' if not rep.get('pin_hash') else 'pin6.' if len(str(pin).strip()) >= MANAGER_PIN_MIN else 'pin.'
+    token = kind + secrets.token_urlsafe(32)
     ph = '%s' if use_postgres else '?'
     now = datetime.utcnow()
     cur.execute(f"INSERT INTO rep_sessions (token, rep_id, created_at, expires_at, last_seen_at, user_agent) VALUES ({ph},{ph},{ph},{ph},{ph},{ph})",
@@ -251,7 +258,7 @@ def login(cur, use_postgres, name, pin=None, user_agent=''):
 
 
 def session_rep(cur, use_postgres, token):
-    if not token:
+    if not token or token.startswith('hidden-'):
         return None
     ph = '%s' if use_postgres else '?'
     rows = _fetch_dicts(cur, f"SELECT rep_id, expires_at FROM rep_sessions WHERE token={ph}", (token,))

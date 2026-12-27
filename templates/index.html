@@ -469,33 +469,74 @@
     <section id="view-export" class="view">
       <h1>Export &amp; Data Backup</h1>
       <div class="alert-info">All data is stored permanently. Every activity, note, and follow-up is logged with timestamps and never deleted. Export regularly for additional backup.</div>
+      <div class="card">
+        <div class="form-group" style="margin-bottom:8px">
+          <label for="exportKey">Owner key</label>
+          <input id="exportKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Needed for every file below" style="font-size:16px">
+        </div>
+        <p class="muted" id="exportMsg" role="status">These files hold every store and contact, so they are locked. Your key is kept only until you close this page.</p>
+      </div>
       <div class="export-grid">
         <div class="card export-card">
           <h3>&#128202; Pipeline Report</h3>
           <p>All stores + activity counts + manager info + producer assignments</p>
-          <a href="/api/export/pipeline" class="btn-primary" style="display:inline-block;text-decoration:none;margin-top:12px">Download CSV</a>
+          <button type="button" class="btn-primary" style="margin-top:12px" onclick="getLockedFile('/api/export/pipeline', this)">Download CSV</button>
         </div>
         <div class="card export-card">
           <h3>&#128203; Activity Log</h3>
           <p>Every activity ever logged - rep, store, producer, type, notes, date/time</p>
-          <a href="/api/export/activities" class="btn-primary" style="display:inline-block;text-decoration:none;margin-top:12px">Download CSV</a>
+          <button type="button" class="btn-primary" style="margin-top:12px" onclick="getLockedFile('/api/export/activities', this)">Download CSV</button>
         </div>
         <div class="card export-card">
           <h3>&#127979; Store Directory</h3>
           <p>All store info - managers, contacts, phones, emails, producers</p>
-          <a href="/api/export/stores" class="btn-primary" style="display:inline-block;text-decoration:none;margin-top:12px">Download CSV</a>
+          <button type="button" class="btn-primary" style="margin-top:12px" onclick="getLockedFile('/api/export/stores', this)">Download CSV</button>
         </div>
         <div class="card export-card">
           <h3>&#128190; Full Backup</h3>
           <p>All data ever entered - activities, follow-ups, stores, inventory. Data is permanently stored in PostgreSQL cloud database and NEVER deleted.</p>
-          <a href="/api/export/backup" class="btn-primary" style="display:inline-block;text-decoration:none;margin-top:12px">Download Backup</a>
+          <button type="button" class="btn-primary" style="margin-top:12px" onclick="getLockedFile('/api/export/backup', this)">Download Backup</button>
         </div>
       </div>
       <div class="card" style="margin-top:20px">
-        <h3>&#128279; Google Sheets Live Sync</h3>
-        <p style="margin-bottom:12px">Paste in Google Sheets cell A1 - auto-refreshes hourly:</p>
-        <code class="code-block">=IMPORTDATA("https://drippcan-tracker.onrender.com/api/export/pipeline")</code>
+        <h3>&#128279; Google Sheets</h3>
+        <p>The live line to Google Sheets is switched off. Use the CSV files above, Google Sheets opens them.</p>
       </div>
+      <script>
+        // The owner key stays in this one variable: never in an address, never stored. Closing the page forgets it.
+        let exportKeyTyped = '';
+        async function getLockedFile(path, button) {
+          const box = document.getElementById('exportKey'), msg = document.getElementById('exportMsg');
+          exportKeyTyped = box.value.trim() || exportKeyTyped;
+          box.value = '';
+          if (!exportKeyTyped) { msg.textContent = 'Type the owner key first, then tap the file you want.'; box.focus(); return; }
+          button.disabled = true;
+          msg.textContent = 'Getting the file...';
+          try {
+            const r = await fetch(path, { cache: 'no-store', headers: { 'X-Admin-Token': exportKeyTyped, 'X-Owner-Passcode': exportKeyTyped } });
+            if (!r.ok) {
+              const said = (await r.json().catch(() => ({}))).detail || '';
+              if (r.status !== 403) { msg.textContent = 'The server could not make the file (' + r.status + '). Try again in a minute.'; return; }
+              exportKeyTyped = '';
+              msg.textContent = said.startsWith('Too many') ? said : 'That key did not work. Check it and type it again.';
+              return;
+            }
+            const name = /filename="?([^";]+)/.exec(r.headers.get('Content-Disposition') || '');
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(await r.blob());
+            link.download = name ? name[1] : 'download';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+            msg.textContent = 'Saved ' + link.download + '. The key works for the other files too, until you close this page.';
+          } catch (e) {
+            msg.textContent = 'That did not go through. Check the key and your connection, then try again.';
+          } finally {
+            button.disabled = false;
+          }
+        }
+      </script>
     </section>
 
     <!-- ===== CRM DASHBOARD ===== -->
